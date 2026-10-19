@@ -1,0 +1,3 @@
+-r requirements.txt
+langgraph-cli[inmem]>=0.4,<1
+pytest>=8,<10
