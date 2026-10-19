@@ -29,9 +29,9 @@ def create_frontend_agent():
     """
     tools = [http_request, web_search, fetch_url, build_app]
 
-    # Single StateBackend - paths are preserved as-is
-    def backend_factory(rt):
-        return StateBackend(rt)
+    # Single StateBackend - paths are preserved as-is.
+    # deepagents >= 0.7 takes a backend instance (factories were removed).
+    backend = StateBackend()
 
     middleware = [
         SkillsMiddleware(
@@ -56,7 +56,7 @@ def create_frontend_agent():
         system_prompt=SYSTEM_PROMPT,
         tools=tools,
         middleware=middleware,
-        backend=backend_factory,
+        backend=backend,
         subagents=SUBAGENTS,
     )
 

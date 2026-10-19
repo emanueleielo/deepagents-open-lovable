@@ -1,13 +1,15 @@
 # Core
-deepagents>=0.2.8
-langchain>=0.3.0
-langchain-anthropic>=0.3.0
-langgraph>=0.2.0
+# deepagents 0.7 changed the backend API (instances instead of factories);
+# keep the range bounded so a fresh install does not pull an incompatible major.
+deepagents>=0.7,<0.8
+langchain>=1.0,<2
+langchain-anthropic>=1.0,<2
+langgraph>=1.0,<2
 
 # Tools
-tavily-python>=0.5.0
-requests>=2.31.0
-markdownify>=0.13.0
+tavily-python>=0.5.0,<1
+requests>=2.32,<3
+markdownify>=0.13.0,<2
 
 # Dev
-python-dotenv>=1.0.0
+python-dotenv>=1.0.0,<2
