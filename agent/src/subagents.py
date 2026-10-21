@@ -2,6 +2,8 @@
 
 from deepagents.middleware.subagents import SubAgent
 
+from src.tools import fetch_url, http_request, web_search
+
 DESIGNER_SYSTEM_PROMPT = """You are a senior UI/UX designer and creative director. Your role is to provide design direction, aesthetic guidelines, and visual rules for frontend projects.
 
 # Your Responsibilities
@@ -198,7 +200,9 @@ IMAGE_RESEARCHER_SUBAGENT: SubAgent = {
     "name": "image-researcher",
     "description": "Use this agent when you need to find images, photos, icons, or visual assets for a project. The researcher will search the web for valid, freely-usable images from sources like Unsplash, Pexels, and icon libraries. Call this when you need hero images, backgrounds, product photos, avatars, or icons.",
     "system_prompt": IMAGE_RESEARCHER_SYSTEM_PROMPT,
-    "tools": [],  # Will inherit web_search, fetch_url from default tools
+    # An explicit "tools" key replaces (not extends) the parent's tools, so the
+    # research tools the prompt relies on must be listed here.
+    "tools": [web_search, fetch_url, http_request],
 }
 
 # Export list of all sub-agents
