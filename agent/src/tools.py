@@ -1,5 +1,7 @@
 """Custom tools for the frontend agent."""
 
+import base64
+import binascii
 import os
 import shutil
 import subprocess
@@ -219,6 +221,32 @@ If the build fails, read the errors carefully and fix them before telling
 the user the code is ready."""
 
 
+def _file_data_to_bytes(file_data: Any) -> bytes | None:
+    """Convert a deepagents state file entry to raw bytes.
+
+    Supports the current FileData format ({"content": str, "encoding":
+    "utf-8" | "base64"}), the legacy list-of-lines format
+    ({"content": ["line1", ...]}) and bare strings. Returns None for
+    entries that cannot be interpreted.
+    """
+    if isinstance(file_data, str):
+        return file_data.encode("utf-8")
+    if not isinstance(file_data, dict) or "content" not in file_data:
+        return None
+
+    content = file_data.get("content")
+    if isinstance(content, list):
+        return "\n".join(str(line) for line in content).encode("utf-8")
+    if not isinstance(content, str):
+        return None
+    if file_data.get("encoding") == "base64":
+        try:
+            return base64.b64decode(content, validate=True)
+        except (binascii.Error, ValueError):
+            return None
+    return content.encode("utf-8")
+
+
 def _build_app_impl(runtime: ToolRuntime) -> dict[str, Any]:
     """Internal implementation of build_app that accesses files from state."""
     # Get files directly from state - no need for agent to pass them
@@ -244,13 +272,8 @@ def _build_app_impl(runtime: ToolRuntime) -> dict[str, Any]:
             if file_path.startswith("/memory/"):
                 continue
 
-            # Convert file data to string content
-            # State files have {"content": ["line1", "line2", ...], ...}
-            if isinstance(file_data, dict) and "content" in file_data:
-                content = "\n".join(file_data.get("content", []))
-            elif isinstance(file_data, str):
-                content = file_data
-            else:
+            content = _file_data_to_bytes(file_data)
+            if content is None:
                 continue
 
             # Strip /app/ prefix if present
@@ -269,7 +292,7 @@ def _build_app_impl(runtime: ToolRuntime) -> dict[str, Any]:
                 os.makedirs(parent_dir, exist_ok=True)
 
             # Write file
-            with open(full_path, "w", encoding="utf-8") as f:
+            with open(full_path, "wb") as f:
                 f.write(content)
 
         # Check if package.json exists
