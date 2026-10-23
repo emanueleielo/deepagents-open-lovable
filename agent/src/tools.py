@@ -247,6 +247,28 @@ def _file_data_to_bytes(file_data: Any) -> bytes | None:
     return content.encode("utf-8")
 
 
+def _resolve_build_path(base_dir: str, file_path: str) -> str | None:
+    """Map a virtual state path (e.g. "/app/src/page.tsx") into base_dir.
+
+    Returns None when the path is empty, contains NUL bytes, or would resolve
+    outside base_dir (via "..", an absolute path such as "//etc/x", or a
+    Windows drive). State can be written directly through the LangGraph API,
+    so these paths must be treated as untrusted.
+    """
+    rel = file_path
+    if rel.startswith("/app/"):
+        rel = rel[len("/app/"):]
+    rel = rel.lstrip("/\\")
+    if not rel or "\x00" in rel:
+        return None
+
+    base = os.path.realpath(base_dir)
+    target = os.path.realpath(os.path.join(base, rel))
+    if target == base or os.path.commonpath([base, target]) != base:
+        return None
+    return target
+
+
 def _build_app_impl(runtime: ToolRuntime) -> dict[str, Any]:
     """Internal implementation of build_app that accesses files from state."""
     # Get files directly from state - no need for agent to pass them
@@ -267,6 +289,7 @@ def _build_app_impl(runtime: ToolRuntime) -> dict[str, Any]:
         temp_dir = tempfile.mkdtemp(prefix="nextjs-build-")
 
         # Write files to temp directory
+        skipped_paths: list[str] = []
         for file_path, file_data in state_files.items():
             # Skip non-app files (like /memory/)
             if file_path.startswith("/memory/"):
@@ -276,15 +299,11 @@ def _build_app_impl(runtime: ToolRuntime) -> dict[str, Any]:
             if content is None:
                 continue
 
-            # Strip /app/ prefix if present
-            clean_path = file_path
-            if clean_path.startswith("/app/"):
-                clean_path = clean_path[5:]
-            elif clean_path.startswith("/"):
-                clean_path = clean_path[1:]
-
-            # Create full path
-            full_path = os.path.join(temp_dir, clean_path)
+            # Map the virtual path into temp_dir; never write outside it.
+            full_path = _resolve_build_path(temp_dir, file_path)
+            if full_path is None:
+                skipped_paths.append(file_path)
+                continue
 
             # Create parent directories
             parent_dir = os.path.dirname(full_path)
@@ -350,13 +369,16 @@ def _build_app_impl(runtime: ToolRuntime) -> dict[str, Any]:
                 warnings.append(line.strip())
 
         success = build_result.returncode == 0
+        skipped_warnings = [
+            f"Skipped file with unsafe path: {p!r}" for p in skipped_paths
+        ]
 
         return {
             "success": success,
             "install_output": install_output[-2000:] if len(install_output) > 2000 else install_output,
             "build_output": build_output[-5000:] if len(build_output) > 5000 else build_output,
             "errors": errors if not success else [],
-            "warnings": warnings[:10],
+            "warnings": skipped_warnings + warnings[:10],
         }
 
     except subprocess.TimeoutExpired:
