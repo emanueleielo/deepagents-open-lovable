@@ -247,6 +247,47 @@ def _file_data_to_bytes(file_data: Any) -> bytes | None:
     return content.encode("utf-8")
 
 
+# Environment variables passed to npm. Everything else (notably
+# ANTHROPIC_API_KEY, TAVILY_API_KEY, LANGSMITH_API_KEY) is withheld, because
+# the build runs code the model wrote (next.config.js, the build script).
+_SUBPROCESS_ENV_ALLOWLIST = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "LANG",
+        "LC_ALL",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "SYSTEMROOT",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "NO_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "no_proxy",
+        "NVM_DIR",
+        "NVM_BIN",
+    }
+)
+
+
+def _subprocess_env(**extra: str) -> dict[str, str]:
+    """Minimal environment for npm: no API keys or other server secrets."""
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k in _SUBPROCESS_ENV_ALLOWLIST or k.upper().startswith("NPM_CONFIG_")
+    }
+    env.update(extra)
+    return env
+
+
 def _resolve_build_path(base_dir: str, file_path: str) -> str | None:
     """Map a virtual state path (e.g. "/app/src/page.tsx") into base_dir.
 
@@ -326,9 +367,12 @@ def _build_app_impl(runtime: ToolRuntime) -> dict[str, Any]:
             }
 
         # Run npm install
+        # --ignore-scripts: lifecycle scripts (preinstall/postinstall) of the
+        # generated package.json or any dependency must not run on the host.
         install_result = subprocess.run(
-            ["npm", "install", "--legacy-peer-deps"],
+            ["npm", "install", "--legacy-peer-deps", "--ignore-scripts"],
             cwd=temp_dir,
+            env=_subprocess_env(),
             capture_output=True,
             text=True,
             timeout=120,  # 2 minute timeout for install
@@ -352,7 +396,7 @@ def _build_app_impl(runtime: ToolRuntime) -> dict[str, Any]:
             capture_output=True,
             text=True,
             timeout=180,  # 3 minute timeout for build
-            env={**os.environ, "CI": "true"},  # Treat warnings as non-fatal
+            env=_subprocess_env(CI="true", NEXT_TELEMETRY_DISABLED="1"),
         )
 
         build_output = build_result.stdout + build_result.stderr
