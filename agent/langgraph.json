@@ -6,5 +6,9 @@
   "python_version": "3.11",
   "dependencies": [
     "."
-  ]
+  ],
+  "auth": {
+    "path": "./src/auth.py:auth",
+    "disable_studio_auth": true
+  }
 }
