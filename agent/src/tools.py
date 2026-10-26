@@ -2,11 +2,15 @@
 
 import base64
 import binascii
+import ipaddress
+import json
 import os
 import shutil
+import socket
 import subprocess
 import tempfile
 from typing import Any, Literal
+from urllib.parse import urljoin, urlsplit
 
 import requests
 from langchain.tools import ToolRuntime
@@ -17,6 +21,117 @@ from tavily import TavilyClient
 # Initialize Tavily client if API key is available
 _tavily_api_key = os.environ.get("TAVILY_API_KEY")
 tavily_client = TavilyClient(api_key=_tavily_api_key) if _tavily_api_key else None
+
+# --- Outbound HTTP guard ----------------------------------------------------
+# http_request and fetch_url are driven by the model, whose input includes
+# untrusted web content. Without a guard, a prompt injection can make the
+# server call loopback/LAN/cloud-metadata endpoints (SSRF), e.g. the
+# unauthenticated LangGraph API on localhost:2024 or 169.254.169.254.
+# Set AGENT_ALLOW_PRIVATE_URLS=1 to opt out (e.g. to test a local API).
+_MAX_REDIRECTS = 5
+_MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+_MAX_TIMEOUT_SECONDS = 60
+_SENSITIVE_HEADERS = frozenset({"authorization", "cookie", "proxy-authorization"})
+
+
+class UnsafeURLError(ValueError):
+    """Raised when a URL targets a non-public address or unsupported scheme."""
+
+
+def _allow_private_urls() -> bool:
+    return os.environ.get("AGENT_ALLOW_PRIVATE_URLS", "").lower() in {"1", "true", "yes"}
+
+
+def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast
+
+
+def _check_public_url(url: str) -> None:
+    """Reject non-http(s) URLs and hosts that resolve to non-public addresses."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        raise UnsafeURLError(f"Only http and https URLs are allowed, got {parts.scheme!r}")
+    host = parts.hostname
+    if not host:
+        raise UnsafeURLError("URL has no host")
+    try:
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError as e:
+        raise UnsafeURLError(f"Invalid port in URL: {e}") from e
+    if _allow_private_urls():
+        return
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as e:
+        raise UnsafeURLError(f"Could not resolve host {host!r}: {e}") from e
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%", 1)[0])
+        if not _is_public_ip(ip):
+            raise UnsafeURLError(
+                f"Refusing to connect to non-public address {ip} for host {host!r}"
+            )
+
+
+def _guarded_request(
+    method: str, url: str, *, timeout: float, **kwargs: Any
+) -> tuple[requests.Response, bytes, bool]:
+    """requests.request with SSRF checks on every hop and a response size cap.
+
+    Returns (response, body, truncated). Redirects are followed manually so
+    each Location is validated before it is contacted.
+    """
+    timeout = max(1.0, min(float(timeout), _MAX_TIMEOUT_SECONDS))
+    headers = dict(kwargs.pop("headers", None) or {})
+    for _ in range(_MAX_REDIRECTS + 1):
+        _check_public_url(url)
+        response = requests.request(
+            method,
+            url,
+            headers=headers,
+            timeout=timeout,
+            allow_redirects=False,
+            stream=True,
+            **kwargs,
+        )
+        location = response.headers.get("location")
+        if response.is_redirect and location:
+            response.close()
+            next_url = urljoin(url, location)
+            if urlsplit(next_url).hostname != urlsplit(url).hostname:
+                headers = {k: v for k, v in headers.items() if k.lower() not in _SENSITIVE_HEADERS}
+            if response.status_code == 303 or (
+                response.status_code in (301, 302) and method.upper() == "POST"
+            ):
+                method = "GET"
+                kwargs.pop("data", None)
+                kwargs.pop("json", None)
+            kwargs.pop("params", None)  # already encoded into Location
+            url = next_url
+            continue
+
+        body = bytearray()
+        truncated = False
+        try:
+            for chunk in response.iter_content(chunk_size=65536):
+                body.extend(chunk)
+                if len(body) > _MAX_RESPONSE_BYTES:
+                    del body[_MAX_RESPONSE_BYTES:]
+                    truncated = True
+                    break
+        finally:
+            response.close()
+        return response, bytes(body), truncated
+    raise requests.exceptions.TooManyRedirects(f"Exceeded {_MAX_REDIRECTS} redirects")
+
+
+def _decode_body(response: requests.Response, body: bytes) -> str:
+    encoding = response.encoding or response.apparent_encoding or "utf-8"
+    try:
+        return body.decode(encoding, errors="replace")
+    except LookupError:
+        return body.decode("utf-8", errors="replace")
 
 
 @tool
@@ -42,7 +157,7 @@ def http_request(
         Dictionary with response data including status, headers, and content
     """
     try:
-        kwargs: dict[str, Any] = {"url": url, "method": method.upper(), "timeout": timeout}
+        kwargs: dict[str, Any] = {}
 
         if headers:
             kwargs["headers"] = headers
@@ -54,19 +169,34 @@ def http_request(
             else:
                 kwargs["data"] = data
 
-        response = requests.request(**kwargs)
+        response, body, truncated = _guarded_request(
+            method.upper(), url, timeout=timeout, **kwargs
+        )
 
+        text = _decode_body(response, body)
         try:
-            content = response.json()
-        except Exception:
-            content = response.text
+            content = json.loads(text) if not truncated else text
+        except ValueError:
+            content = text
 
-        return {
+        result = {
             "success": response.status_code < 400,
             "status_code": response.status_code,
             "headers": dict(response.headers),
             "content": content,
             "url": response.url,
+        }
+        if truncated:
+            result["truncated"] = True
+        return result
+
+    except UnsafeURLError as e:
+        return {
+            "success": False,
+            "status_code": 0,
+            "headers": {},
+            "content": f"Blocked request: {e!s}",
+            "url": url,
         }
 
     except requests.exceptions.Timeout:
@@ -173,7 +303,8 @@ def fetch_url(url: str, timeout: int = 30) -> dict[str, Any]:
     4. NEVER show the raw markdown to the user unless specifically requested
     """
     try:
-        response = requests.get(
+        response, body, _ = _guarded_request(
+            "GET",
             url,
             timeout=timeout,
             headers={"User-Agent": "Mozilla/5.0 (compatible; DeepAgents/1.0)"},
@@ -181,7 +312,7 @@ def fetch_url(url: str, timeout: int = 30) -> dict[str, Any]:
         response.raise_for_status()
 
         # Convert HTML content to markdown
-        markdown_content = markdownify(response.text)
+        markdown_content = markdownify(_decode_body(response, body))
 
         return {
             "success": True,
