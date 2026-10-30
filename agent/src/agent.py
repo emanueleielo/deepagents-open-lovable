@@ -5,7 +5,8 @@ from pathlib import Path
 
 from deepagents import create_deep_agent
 from deepagents.backends import StateBackend
-from langchain_anthropic import ChatAnthropic
+from langchain.chat_models import init_chat_model
+from langchain_core.language_models import BaseChatModel
 
 from src.prompts import SYSTEM_PROMPT
 from src.skills import SkillsMiddleware
@@ -15,6 +16,19 @@ from src.tools import build_app, fetch_url, http_request, web_search
 # Skills directory path
 SKILLS_DIR = Path(__file__).parent.parent / "skills"
 ASSISTANT_ID = "frontend-agent"
+DEFAULT_MODEL = "anthropic:claude-sonnet-4-5-20250929"
+
+
+def build_model(spec: str) -> BaseChatModel:
+    """Build the chat model from a "provider:model" spec (MODEL env var).
+
+    A bare model name is treated as Anthropic. Other providers need their
+    LangChain integration installed (e.g. langchain-openai for "openai:").
+    """
+    spec = spec.strip()
+    if ":" not in spec:
+        spec = f"anthropic:{spec}"
+    return init_chat_model(spec, max_tokens=20000)
 
 
 def create_frontend_agent():
@@ -41,15 +55,7 @@ def create_frontend_agent():
         ),
     ]
 
-    model_name = os.environ.get("MODEL", "claude-sonnet-4-5-20250929")
-    # Strip provider prefix if present (e.g., "anthropic:claude-sonnet-4-5-20250929")
-    if ":" in model_name:
-        model_name = model_name.split(":", 1)[1]
-
-    model = ChatAnthropic(
-        model_name=model_name,
-        max_tokens=20000,
-    )
+    model = build_model(os.environ.get("MODEL", DEFAULT_MODEL))
 
     return create_deep_agent(
         model=model,
