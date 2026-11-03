@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import { isVercelProxyRequestAllowed } from './vercelProxyPolicy';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -20,6 +21,8 @@ export default defineConfig(({ mode }) => {
           target: 'https://api.vercel.com',
           changeOrigin: true,
           rewrite: (path) => path.replace(/^\/vercel-api/, ''),
+          // Returning false makes Vite answer 404 instead of proxying.
+          bypass: (req) => (isVercelProxyRequestAllowed(req) ? undefined : false),
           configure: (proxy) => {
             proxy.on('proxyReq', (proxyReq) => {
               if (env.VERCEL_API_TOKEN) {
