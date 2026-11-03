@@ -15,11 +15,12 @@ import {
 export function normalizeFilePath(path: string): string {
   let normalized = path;
 
-  // Remove /app/ prefix
+  // Remove the /app/ project-root prefix (only as a whole path segment:
+  // "/apple.svg" or "/application.tsx" must keep their names)
   if (normalized.startsWith('/app/')) {
     normalized = normalized.slice(5);
-  } else if (normalized.startsWith('/app')) {
-    normalized = normalized.slice(4);
+  } else if (normalized === '/app') {
+    normalized = '';
   }
 
   // Ensure no leading slash for Vercel (relative paths)

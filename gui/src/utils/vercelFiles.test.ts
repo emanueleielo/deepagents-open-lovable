@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { prepareFilesForDeploy } from './vercelFiles';
+import { normalizeFilePath, prepareFilesForDeploy } from './vercelFiles';
 
 describe('prepareFilesForDeploy', () => {
   it('strips the /app/ prefix and drops memory files', () => {
@@ -20,5 +20,22 @@ describe('prepareFilesForDeploy', () => {
     expect(result).toHaveProperty('tsconfig.json');
     expect(result).toHaveProperty('next.config.js');
     expect(result).toHaveProperty('postcss.config.js');
+  });
+});
+
+describe('normalizeFilePath', () => {
+  it('strips the /app/ project root', () => {
+    expect(normalizeFilePath('/app/src/app/page.tsx')).toBe('src/app/page.tsx');
+    expect(normalizeFilePath('/app/package.json')).toBe('package.json');
+  });
+
+  it('only strips /app as a whole path segment', () => {
+    expect(normalizeFilePath('/apple-touch-icon.png')).toBe('apple-touch-icon.png');
+    expect(normalizeFilePath('/application.tsx')).toBe('application.tsx');
+    expect(normalizeFilePath('/apps/web/page.tsx')).toBe('apps/web/page.tsx');
+  });
+
+  it('makes other absolute paths relative', () => {
+    expect(normalizeFilePath('/public/logo.svg')).toBe('public/logo.svg');
   });
 });
