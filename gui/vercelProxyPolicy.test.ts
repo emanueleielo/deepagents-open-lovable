@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isVercelProxyRequestAllowed } from './vercelProxyPolicy';
+import { isVercelProxyRequestAllowed, withTeamId } from './vercelProxyPolicy';
 
 const host = 'localhost:5173';
 const sameOrigin = { host, origin: `http://${host}`, 'sec-fetch-site': 'same-origin' };
@@ -44,5 +44,16 @@ describe('isVercelProxyRequestAllowed', () => {
     expect(
       isVercelProxyRequestAllowed({ method: 'GET', url: '/vercel-api/v13/deployments/dpl_1', headers: { host } }),
     ).toBe(true);
+  });
+});
+
+describe('withTeamId', () => {
+  it('leaves the path alone without a team', () => {
+    expect(withTeamId('/v13/deployments', undefined)).toBe('/v13/deployments');
+  });
+
+  it('appends teamId as a query parameter', () => {
+    expect(withTeamId('/v13/deployments', 'team_1')).toBe('/v13/deployments?teamId=team_1');
+    expect(withTeamId('/v2/x?limit=1', 'team 1')).toBe('/v2/x?limit=1&teamId=team%201');
   });
 });

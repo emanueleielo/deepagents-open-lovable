@@ -55,3 +55,12 @@ export function isVercelProxyRequestAllowed(req: ProxyRequestLike): boolean {
   const routeAllowed = ALLOWED_ROUTES.some(([m, re]) => m === method && re.test(path));
   return routeAllowed && isSameOrigin(req);
 }
+
+/** Append teamId (VERCEL_TEAM_ID) so deployments go to the team account. */
+export function withTeamId(path: string, teamId: string | undefined): string {
+  if (!teamId) {
+    return path;
+  }
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}teamId=${encodeURIComponent(teamId)}`;
+}
