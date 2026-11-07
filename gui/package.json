@@ -11,10 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@codesandbox/sandpack-react": "^2.20.0",
     "@langchain/core": "^1.1.1",
     "@langchain/langgraph-sdk": "^1.0.3",
-    "@microsoft/fetch-event-source": "^2.0.1",
     "nuqs": "^2.8.2",
     "prismjs": "^1.29.0",
     "react": "^18.2.0",
