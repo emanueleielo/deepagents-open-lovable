@@ -974,6 +974,8 @@ export function VercelPreview({
             <button
               onClick={() => {
                 const iframe = document.getElementById('preview-iframe') as HTMLIFrameElement;
+                // Re-assigning src is the only way to reload a cross-origin iframe.
+                // eslint-disable-next-line no-self-assign
                 if (iframe) iframe.src = iframe.src;
               }}
               className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-all"

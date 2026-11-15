@@ -149,6 +149,8 @@ export function useFileChangesAfterDeploy(
     if (lastDeployedHash) {
       deployedFilesRef.current = { ...files };
     }
+    // Snapshot only when a new deployment lands, not on every file change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastDeployedHash]);
 
   // Calculate changes

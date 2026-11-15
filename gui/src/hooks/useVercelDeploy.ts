@@ -163,7 +163,7 @@ export function useVercelDeploy(
       case 'BUILDING':
         setState('building');
         break;
-      case 'READY':
+      case 'READY': {
         setState('ready');
         const url = normalizeUrl(status.url);
         setDeploymentUrl(url);
@@ -171,6 +171,7 @@ export function useVercelDeploy(
           saveDeployment(url, projectName);
         }
         break;
+      }
       case 'ERROR':
       case 'CANCELED':
         // Just update state - let waitForDeployment handle the error

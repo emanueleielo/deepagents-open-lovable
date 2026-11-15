@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Icon } from '../ui/Icon';
+import { Icon, type IconName } from '../ui/Icon';
 import type { Skill } from '../../types';
 
 interface SkillEditorProps {
@@ -22,7 +22,7 @@ export function SkillEditor({ skill, onClose, onSave }: SkillEditorProps): JSX.E
         <div className="h-16 flex items-center justify-between px-6 border-b border-white/10 bg-white/5 rounded-t-xl shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-green-500 to-emerald-600 flex items-center justify-center shadow-lg">
-              <Icon name={skill.icon as any} size={20} className="text-white" />
+              <Icon name={skill.icon as IconName} size={20} className="text-white" />
             </div>
             <div>
               <h3 className="font-semibold text-white text-base">Configure {skill.label}</h3>
