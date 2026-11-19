@@ -34,6 +34,14 @@ export function ThreadView(): JSX.Element {
     onHistoryRevalidate: refetchThreads,
   });
 
+  // /thread/:threadId deep links: the stream is keyed on the ?threadId query
+  // param, so adopt the path param when the query param is absent.
+  useEffect(() => {
+    if (paramThreadId && !threadId) {
+      setThreadId(paramThreadId);
+    }
+  }, [paramThreadId, threadId, setThreadId]);
+
   const [writingStatus, setWritingStatus] = useState<string | null>(null);
 
   // Normalize messages from LangGraph SDK format to UI format
