@@ -34,11 +34,19 @@ npm install
 npm run dev      # Dev server at http://localhost:5173
 npm run build    # Build for production
 npm run lint     # Run ESLint
+npm test         # Run Vitest
+```
+
+### Agent tests
+
+```bash
+cd agent && pip install -r requirements-dev.txt && pytest
 ```
 
 Environment variables (in `gui/.env`):
 - `VITE_API_URL` - LangGraph API URL (default: http://localhost:2024)
-- `VERCEL_API_TOKEN` - Optional, for preview deployments
+- `VERCEL_API_TOKEN` - Optional, for preview deployments (kept server-side by the Vite proxy; see `gui/vercelProxyPolicy.ts`)
+- `VERCEL_TEAM_ID` - Optional, deploy to a team
 
 ## Architecture
 
@@ -52,7 +60,8 @@ Key files:
 - `agent.py` - Creates the frontend agent using `create_deep_agent()` with StateBackend
 - `prompts.py` - System prompt with React/Next.js/Tailwind/shadcn stack guidance
 - `subagents.py` - Defines `designer` and `image-researcher` sub-agents
-- `tools.py` - Custom tools: `http_request`, `web_search`, `fetch_url`
+- `tools.py` - Custom tools: `http_request`, `web_search`, `fetch_url` (SSRF-guarded), `build_app` (runs npm in a temp dir)
+- `auth.py` - Origin check wired via `langgraph.json` `auth`; blocks cross-site browser requests to `langgraph dev`
 - `skills/` - Skill YAML/MD files loaded by SkillsMiddleware
 
 Backend routes (all StateBackend - stored in LangGraph state):
@@ -67,7 +76,7 @@ Vite + React 18 + TypeScript + Tailwind CSS + react-router-dom
 - `pages/` - Route components (`NewThread`, `ThreadView`)
 - `components/` - UI components organized by feature (chat, filesystem, preview, layout)
 - `hooks/` - Custom hooks (`useChat`, `useVercelDeploy`, `useDebouncedValue`)
-- `api/` - API client for LangGraph backend
+- `api/` - Vercel deployment client (LangGraph is reached through `@langchain/langgraph-sdk` in `providers/ClientProvider.tsx`)
 - `providers/` - React context providers
 
 Vite proxies `/api` to `http://localhost:2024` (LangGraph backend).
@@ -80,10 +89,10 @@ When extending the agent:
 - Add skills as SKILL.md files in `agent/skills/<skill-name>/`
 - Middleware injects tool instructions automatically - don't duplicate in system prompts
 
-The agent uses `CompositeBackend` with `StateBackend` so all files are stored in LangGraph state and streamed to the UI (no persistent filesystem).
+The agent uses a single `StateBackend` instance so all files are stored in LangGraph state and streamed to the UI (no persistent filesystem).
 
 ## Key Technologies
 
 **Agent**: Python 3.11+, deepagents, LangChain, LangGraph, langchain-anthropic, tavily-python
 
-**GUI**: React 18, TypeScript, Vite, Tailwind CSS, @langchain/langgraph-sdk, react-router-dom, Sandpack
+**GUI**: React 18, TypeScript, Vite 6, Tailwind CSS, @langchain/langgraph-sdk, react-router-dom 7, Vitest; previews are Vercel deployments
