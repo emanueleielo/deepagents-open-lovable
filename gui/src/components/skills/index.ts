@@ -1,1 +1,0 @@
-export { SkillEditor } from './SkillEditor';
