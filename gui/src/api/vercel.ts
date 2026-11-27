@@ -62,9 +62,14 @@ export function isVercelConfigured(): boolean {
 
 /**
  * Convert files to Vercel API format (base64 encoded)
+ *
+ * Text files are UTF-8 encoded then base64'd. Paths in `base64Paths`
+ * already hold base64 (binary files from the agent) and are sent as-is;
+ * encoding them again would deploy the base64 text instead of the bytes.
  */
 export function prepareFilesForVercel(
-  files: Record<string, string>
+  files: Record<string, string>,
+  base64Paths: ReadonlySet<string> = new Set()
 ): Record<string, VercelFile> {
   const vercelFiles: Record<string, VercelFile> = {};
 
@@ -72,7 +77,9 @@ export function prepareFilesForVercel(
     const normalizedPath = normalizeFilePath(path);
 
     vercelFiles[normalizedPath] = {
-      file: btoa(unescape(encodeURIComponent(content))),
+      file: base64Paths.has(normalizedPath)
+        ? content
+        : btoa(unescape(encodeURIComponent(content))),
       encoding: 'base64',
     };
   }
@@ -276,13 +283,18 @@ export async function waitForDeployment(
 export async function deployToVercel(
   files: Record<string, string>,
   projectName: string,
-  onStatusUpdate?: (status: DeploymentStatus) => void
+  onStatusUpdate?: (status: DeploymentStatus) => void,
+  /** Paths (as in `files`) whose content is already base64 */
+  base64Paths: ReadonlySet<string> = new Set()
 ): Promise<DeploymentStatus> {
   // Prepare files - add missing config files and normalize paths
   const preparedFiles = prepareFilesForDeploy(files);
 
   // Convert to Vercel format (base64)
-  const vercelFiles = prepareFilesForVercel(preparedFiles);
+  const vercelFiles = prepareFilesForVercel(
+    preparedFiles,
+    new Set([...base64Paths].map(normalizeFilePath))
+  );
 
   // Create deployment (no target = preview deployment)
   const deployment = await createDeployment({

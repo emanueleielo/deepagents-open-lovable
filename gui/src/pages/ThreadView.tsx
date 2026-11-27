@@ -7,7 +7,7 @@ import { useChat } from '../hooks/useChat';
 import { useThreadHistory } from '../hooks/useThreadHistory';
 import { useFileChangeDetection } from '../hooks/useFileChangeDetection';
 import { useFileTree } from '../hooks/useFileTree';
-import { normalizeFiles, getMessageText } from '../types';
+import { normalizeFiles, getBase64FilePaths, getMessageText } from '../types';
 import type { FileNode, Message } from '../types';
 
 export function ThreadView(): JSX.Element {
@@ -72,6 +72,7 @@ export function ThreadView(): JSX.Element {
   const files = useMemo(() => {
     return normalizeFiles(rawFiles);
   }, [rawFiles]);
+  const base64Paths = useMemo(() => getBase64FilePaths(rawFiles), [rawFiles]);
 
   // Detect file changes for auto-selection and animation
   // Now returns all changes, not just the last one
@@ -155,6 +156,7 @@ export function ThreadView(): JSX.Element {
         <RightPanel
           fileTree={fileTree}
           files={files}
+          base64Paths={base64Paths}
           selectedNode={selectedNode}
           streamingFileId={isLoading ? 'streaming' : null}
           todos={todos}

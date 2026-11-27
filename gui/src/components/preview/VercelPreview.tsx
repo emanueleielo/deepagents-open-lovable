@@ -3,6 +3,8 @@ import { Icon, IconName } from '../ui/Icon';
 
 interface VercelPreviewProps {
   files: Record<string, string>;
+  /** Paths in `files` whose content is base64 (binary files) */
+  base64Paths?: ReadonlySet<string>;
   isStreaming: boolean;
   threadId: string | null;
   /** Callback to send deployment error to chat for fixing */
@@ -607,6 +609,7 @@ function ActionButton({
 
 export function VercelPreview({
   files,
+  base64Paths,
   isStreaming,
   threadId,
   onAskToFix,
@@ -626,7 +629,7 @@ export function VercelPreview({
     changedFilesSinceDeployCount,
     changedFilesSinceDeploy,
     dismissPendingChanges,
-  } = useVercelDeploy(threadId, files, isStreaming);
+  } = useVercelDeploy(threadId, files, isStreaming, base64Paths);
 
   const hasFiles = Object.keys(files).length > 0;
   const isLoading = state === 'preparing' || state === 'deploying' || state === 'building';

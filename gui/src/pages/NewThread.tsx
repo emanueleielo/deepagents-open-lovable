@@ -6,7 +6,7 @@ import { useChat } from '../hooks/useChat';
 import { useThreadHistory } from '../hooks/useThreadHistory';
 import { useFileChangeDetection } from '../hooks/useFileChangeDetection';
 import { flatFilesToTree, findNodeByPath, pathToId } from '../utils/fileTree';
-import { normalizeFiles, getMessageText } from '../types';
+import { normalizeFiles, getBase64FilePaths, getMessageText } from '../types';
 import type { FileNode, Message } from '../types';
 
 export function NewThread(): JSX.Element {
@@ -64,6 +64,7 @@ export function NewThread(): JSX.Element {
   const files = useMemo(() => {
     return normalizeFiles(rawFiles);
   }, [rawFiles]);
+  const base64Paths = useMemo(() => getBase64FilePaths(rawFiles), [rawFiles]);
 
   // Build file tree from flat files (excludes /memory/ files)
   const fileTree = useMemo(() => {
@@ -171,6 +172,7 @@ export function NewThread(): JSX.Element {
         <RightPanel
           fileTree={fileTree}
           files={files}
+          base64Paths={base64Paths}
           selectedNode={selectedNode}
           streamingFileId={isLoading ? 'streaming' : null}
           todos={todos}

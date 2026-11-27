@@ -2,6 +2,8 @@ import { VercelPreview } from './VercelPreview';
 
 interface AppPreviewProps {
   files: Record<string, string>;
+  /** Paths in `files` whose content is base64 (binary files) */
+  base64Paths?: ReadonlySet<string>;
   isStreaming: boolean;
   hasNavbar: boolean;
   threadId: string | null;
@@ -11,6 +13,7 @@ interface AppPreviewProps {
 
 export function AppPreview({
   files,
+  base64Paths,
   isStreaming,
   hasNavbar,
   threadId,
@@ -35,7 +38,7 @@ export function AppPreview({
 
       {/* Preview content */}
       <div className="flex-1 overflow-hidden">
-        <VercelPreview files={files} isStreaming={isStreaming} threadId={threadId} onAskToFix={onAskToFix} />
+        <VercelPreview files={files} base64Paths={base64Paths} isStreaming={isStreaming} threadId={threadId} onAskToFix={onAskToFix} />
       </div>
     </div>
   );

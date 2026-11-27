@@ -21,6 +21,7 @@ interface StoredDeployment {
 }
 
 const STORAGE_PREFIX = 'vercel-deployment-';
+const NO_PATHS: ReadonlySet<string> = new Set();
 const AUTO_DEPLOY_DELAY = 4; // seconds
 
 /**
@@ -83,7 +84,9 @@ export interface UseVercelDeployReturn {
 export function useVercelDeploy(
   threadId: string | null,
   files: Record<string, string>,
-  isStreaming: boolean
+  isStreaming: boolean,
+  /** Paths in `files` whose content is base64 (binary files) */
+  base64Paths: ReadonlySet<string> = NO_PATHS
 ): UseVercelDeployReturn {
   const [state, setState] = useState<DeployState>('idle');
   const [deploymentUrl, setDeploymentUrl] = useState<string | null>(null);
@@ -101,6 +104,9 @@ export function useVercelDeploy(
   const pendingFilesRef = useRef<Record<string, string> | null>(null);
   const lastFilesHashRef = useRef<string>('');
   const deployFnRef = useRef<(files: Record<string, string>, name?: string) => Promise<void>>();
+  // Latest base64 paths, read when a (possibly delayed) deploy runs
+  const base64PathsRef = useRef(base64Paths);
+  base64PathsRef.current = base64Paths;
   // Store snapshot of deployed files
   const deployedFilesSnapshot = useRef<Record<string, string>>({});
 
@@ -208,7 +214,8 @@ export function useVercelDeploy(
 
         // Start deployment
         setState('deploying');
-        const finalStatus = await deployToVercel(filesToDeploy, deployName, handleStatusUpdate);
+        const finalStatus = await deployToVercel(
+          filesToDeploy, deployName, handleStatusUpdate, base64PathsRef.current);
 
         // Set final URL (alias is now created by deployToVercel)
         const finalUrl = normalizeUrl(finalStatus.url);

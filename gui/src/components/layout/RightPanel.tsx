@@ -11,6 +11,8 @@ import type { FileNode, PreviewMode, RightPanelTab, TodoItem } from '../../types
 interface RightPanelProps {
   fileTree: FileNode[];
   files: Record<string, string>;
+  /** Paths in `files` whose content is base64 (binary files) */
+  base64Paths?: ReadonlySet<string>;
   selectedNode: FileNode | null;
   streamingFileId: string | null;
   todos: TodoItem[];
@@ -27,6 +29,7 @@ interface RightPanelProps {
 export function RightPanel({
   fileTree,
   files,
+  base64Paths,
   selectedNode,
   streamingFileId,
   todos,
@@ -141,6 +144,7 @@ export function RightPanel({
             <div className="flex-1 bg-white animate-fade-in overflow-hidden">
               <AppPreview
                 files={files}
+                base64Paths={base64Paths}
                 isStreaming={!!streamingFileId}
                 hasNavbar={hasGeneratedContent}
                 threadId={threadId}

@@ -192,6 +192,25 @@ export function normalizeFileContent(rawContent: unknown): string {
   return String(rawContent || '');
 }
 
+/**
+ * Paths of files whose FileData is base64-encoded (binary files such as
+ * images). normalizeFiles() keeps their content as the base64 text, so
+ * consumers that need the bytes (deploys) must know which ones they are.
+ */
+export function getBase64FilePaths(files: Record<string, unknown>): Set<string> {
+  const result = new Set<string>();
+  for (const [path, fileContent] of Object.entries(files)) {
+    if (
+      fileContent !== null &&
+      typeof fileContent === 'object' &&
+      (fileContent as { encoding?: unknown }).encoding === 'base64'
+    ) {
+      result.add(path);
+    }
+  }
+  return result;
+}
+
 // Normalize all files from API response
 export function normalizeFiles(files: Record<string, unknown>): Record<string, string> {
   const result: Record<string, string> = {};
