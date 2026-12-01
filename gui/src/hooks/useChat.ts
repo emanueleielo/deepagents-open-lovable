@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { useQueryState } from 'nuqs';
 import { useClient } from '../providers/ClientProvider';
 import type { TodoItem } from '../types';
+import { RECURSION_LIMIT } from '../utils/runConfig';
 
 export type StateType = {
   messages: Message[];
@@ -50,7 +51,7 @@ export function useChat({ assistantId, onHistoryRevalidate }: UseChatOptions) {
           optimisticValues: (prev) => ({
             messages: [...(prev.messages ?? []), newMessage],
           }),
-          config: { recursion_limit: 1000 },
+          config: { recursion_limit: RECURSION_LIMIT },
         }
       );
 
@@ -65,7 +66,10 @@ export function useChat({ assistantId, onHistoryRevalidate }: UseChatOptions) {
 
   const resumeInterrupt = useCallback(
     (value: unknown) => {
-      stream.submit(null, { command: { resume: value } });
+      stream.submit(null, {
+        command: { resume: value },
+        config: { recursion_limit: RECURSION_LIMIT },
+      });
       onHistoryRevalidate?.();
     },
     [stream, onHistoryRevalidate]
