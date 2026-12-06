@@ -34,12 +34,17 @@ class _FakeResponse(requests.Response):
             yield self._body[i : i + chunk_size]
 
 
+class _Network(tuple):
+    """(contacted, routes), plus .pinned: the IP each request was sent to."""
+
+
 @pytest.fixture
 def network(monkeypatch):
     """Fake DNS + HTTP; records every URL actually contacted."""
     monkeypatch.delenv("AGENT_ALLOW_PRIVATE_URLS", raising=False)
     dns = {
         "example.com": "93.184.216.34",
+        "other.example": "93.184.216.35",
         "localhost": "127.0.0.1",
         "metadata.internal": "169.254.169.254",
         "lan.example": "192.168.1.10",
@@ -50,12 +55,16 @@ def network(monkeypatch):
     contacted = []
     routes = {}
 
-    def fake_request(method, url, **kwargs):
+    def fake_send(method, url, pinned_ip, **kwargs):
         contacted.append((method, url))
+        pinned.append(pinned_ip)
         return routes.get(url, lambda: _FakeResponse(url, body=b'{"ok": true}'))()
 
-    monkeypatch.setattr(tools.requests, "request", fake_request)
-    return contacted, routes
+    pinned = []
+    monkeypatch.setattr(tools, "_send", fake_send)
+    net = _Network((contacted, routes))
+    net.pinned = pinned
+    return net
 
 
 @pytest.mark.parametrize(
@@ -116,3 +125,84 @@ def test_private_urls_can_be_explicitly_allowed(network, monkeypatch):
     result = tools.http_request.invoke({"url": "http://localhost:3000/"})
     assert result["success"] is True
     assert contacted == [("GET", "http://localhost:3000/")]
+
+
+def test_connects_to_the_address_that_was_checked(network, monkeypatch):
+    """DNS rebinding: a second lookup returning a private IP is never made."""
+    contacted, _ = network
+    answers = iter(["93.184.216.34", "127.0.0.1"])
+    lookups = []
+
+    def rebinding_resolver(host, port, *args, **kwargs):
+        lookups.append(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (next(answers), port))]
+
+    monkeypatch.setattr(tools.socket, "getaddrinfo", rebinding_resolver)
+    result = tools.http_request.invoke({"url": "https://rebind.example/"})
+    assert result["success"] is True
+    assert lookups == ["rebind.example"]
+    assert network.pinned == ["93.184.216.34"]
+
+
+def test_each_redirect_hop_is_pinned(network):
+    _, routes = network
+    routes["https://example.com/r"] = lambda: _FakeResponse(
+        "https://example.com/r", status=302, headers={"Location": "https://other.example/x"}
+    )
+    result = tools.fetch_url.invoke({"url": "https://example.com/r"})
+    assert result["success"] is True
+    assert network.pinned == ["93.184.216.34", "93.184.216.35"]
+
+
+def test_private_urls_allowed_are_not_pinned(network, monkeypatch):
+    monkeypatch.setenv("AGENT_ALLOW_PRIVATE_URLS", "1")
+    tools.http_request.invoke({"url": "http://localhost:3000/"})
+    assert network.pinned == [None]
+
+
+def test_pinned_send_dials_the_ip_and_keeps_the_hostname():
+    """Real socket: the .invalid host can't resolve, so success proves the
+    connection went to the pinned IP, with the original Host header."""
+    import http.server
+    import threading
+
+    seen = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen["host"] = self.headers["Host"]
+            body = b"pinned"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.handle_request, daemon=True)
+    thread.start()
+    try:
+        response = tools._send(
+            "GET", f"http://pinned.invalid:{port}/x", "127.0.0.1",
+            timeout=5, allow_redirects=False, stream=True,
+        )
+        try:
+            assert response.status_code == 200
+            assert response.content == b"pinned"
+        finally:
+            response.close()
+    finally:
+        thread.join(timeout=5)
+        server.server_close()
+    assert seen["host"] == f"pinned.invalid:{port}"
+
+
+def test_pinned_https_verifies_the_hostname_not_the_ip():
+    adapter = tools._PinnedIPAdapter("93.184.216.34")
+    pool = adapter.poolmanager.connection_from_url("https://example.com/")
+    conn = pool._new_conn()
+    assert conn.host == "example.com"  # used for SNI and certificate checks
+    assert pool.ConnectionCls.__name__ == "_HTTPSConnection"

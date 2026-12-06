@@ -13,6 +13,7 @@ from typing import Any, Literal
 from urllib.parse import urljoin, urlsplit
 
 import requests
+import urllib3
 from langchain.tools import ToolRuntime
 from langchain_core.tools import StructuredTool, tool
 from markdownify import markdownify
@@ -48,8 +49,12 @@ def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return ip.is_global and not ip.is_multicast
 
 
-def _check_public_url(url: str) -> None:
-    """Reject non-http(s) URLs and hosts that resolve to non-public addresses."""
+def _check_public_url(url: str) -> str | None:
+    """Reject non-http(s) URLs and hosts that resolve to non-public addresses.
+
+    Returns the vetted IP address the request must connect to, or None when
+    private URLs are allowed (normal resolution then applies).
+    """
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
         raise UnsafeURLError(f"Only http and https URLs are allowed, got {parts.scheme!r}")
@@ -61,7 +66,7 @@ def _check_public_url(url: str) -> None:
     except ValueError as e:
         raise UnsafeURLError(f"Invalid port in URL: {e}") from e
     if _allow_private_urls():
-        return
+        return None
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as e:
@@ -72,6 +77,91 @@ def _check_public_url(url: str) -> None:
             raise UnsafeURLError(
                 f"Refusing to connect to non-public address {ip} for host {host!r}"
             )
+    if not infos:
+        raise UnsafeURLError(f"Could not resolve host {host!r}")
+    return infos[0][4][0].split("%", 1)[0]
+
+
+# --- Connecting to the vetted address ---------------------------------------
+# Resolving the host again when connecting would let a DNS server answer the
+# check with a public address and the connection with a private one (DNS
+# rebinding). These urllib3 connections dial the IP that was checked while
+# keeping the hostname for the Host header, TLS SNI and certificate checks.
+
+
+def _connect_to(conn: urllib3.connection.HTTPConnection, ip: str):
+    try:
+        sock = urllib3.util.connection.create_connection(
+            (ip, conn.port),
+            conn.timeout,
+            source_address=conn.source_address,
+            socket_options=conn.socket_options,
+        )
+    except socket.timeout as e:
+        raise urllib3.exceptions.ConnectTimeoutError(
+            conn, f"Connection to {conn.host} timed out. (connect timeout={conn.timeout})"
+        ) from e
+    except OSError as e:
+        raise urllib3.exceptions.NewConnectionError(
+            conn, f"Failed to establish a new connection: {e}"
+        ) from e
+    return sock
+
+
+class _PinnedIPAdapter(requests.adapters.HTTPAdapter):
+    """HTTPAdapter whose connections all go to one pre-resolved IP."""
+
+    def __init__(self, ip: str):
+        self._ip = ip
+        super().__init__(max_retries=0)
+
+    def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
+        super().init_poolmanager(*args, **kwargs)
+        ip = self._ip
+
+        class _HTTPConnection(urllib3.connection.HTTPConnection):
+            def _new_conn(self):
+                return _connect_to(self, ip)
+
+        class _HTTPSConnection(urllib3.connection.HTTPSConnection):
+            def _new_conn(self):
+                return _connect_to(self, ip)
+
+        class _HTTPPool(urllib3.HTTPConnectionPool):
+            ConnectionCls = _HTTPConnection
+
+        class _HTTPSPool(urllib3.HTTPSConnectionPool):
+            ConnectionCls = _HTTPSConnection
+
+        self.poolmanager.pool_classes_by_scheme = {"http": _HTTPPool, "https": _HTTPSPool}
+
+
+def _send(
+    method: str, url: str, pinned_ip: str | None, **kwargs: Any
+) -> requests.Response:
+    """Send one request (no redirects), connecting to *pinned_ip* when given."""
+    if pinned_ip is None:
+        return requests.request(method, url, **kwargs)
+    session = requests.Session()
+    # No proxies from the environment: a proxy would do its own resolution.
+    session.trust_env = False
+    adapter = _PinnedIPAdapter(pinned_ip)
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    try:
+        response = session.request(method, url, **kwargs)
+    except BaseException:
+        session.close()
+        raise
+    # Closing the response also releases the session's pool.
+    original_close = response.close
+
+    def close() -> None:
+        original_close()
+        session.close()
+
+    response.close = close  # type: ignore[method-assign]
+    return response
 
 
 def _guarded_request(
@@ -85,10 +175,11 @@ def _guarded_request(
     timeout = max(1.0, min(float(timeout), _MAX_TIMEOUT_SECONDS))
     headers = dict(kwargs.pop("headers", None) or {})
     for _ in range(_MAX_REDIRECTS + 1):
-        _check_public_url(url)
-        response = requests.request(
+        pinned_ip = _check_public_url(url)
+        response = _send(
             method,
             url,
+            pinned_ip,
             headers=headers,
             timeout=timeout,
             allow_redirects=False,
