@@ -24,8 +24,11 @@ function getFileType(filename: string): FileNode['type'] {
   }
 }
 
+// Node ids are the path relative to the workspace root. Paths are unique
+// in the tree; a sanitized form is not ("a-b.ts", "a_b.ts" and "a.b.ts",
+// or "app/[id]" and "app/(id)", would share one id and be mixed up).
 function generateId(path: string): string {
-  return path.replace(/[^a-zA-Z0-9]/g, '_');
+  return path;
 }
 
 /**
